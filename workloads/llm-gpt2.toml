@@ -1,0 +1,15 @@
+# GPT-2 small generating text on the GPU, KV cache on (the normal way to run it).
+name = "llm-gpt2"
+description = "GPT-2 small greedy generation, 64 new tokens per completion, KV cache on"
+domain = "AI inference"
+command = ["{python}", "llm_generate.py", "--model", "gpt2", "--device", "cuda", "--seconds", "30"]
+metric_name = "tokens_per_s"
+metric_regex = 'tokens_per_s:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 600
+
+[run]
+repeats = 5
+warmup = 1
+idle_seconds = 10
+cooldown_seconds = 10

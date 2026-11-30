@@ -1,0 +1,16 @@
+# CPU-only, no download: a tiny randomly-initialised GPT-2 (use with --sim).
+# Needs PyTorch and transformers installed.
+name = "llm-tiny-cpu"
+description = "Tiny random-weight GPT-2 on the CPU"
+domain = "Smoke test"
+command = ["{python}", "../llm_generate.py", "--random-weights", "--tiny", "--device", "cpu", "--seconds", "2", "--new-tokens", "16"]
+metric_name = "tokens_per_s"
+metric_regex = 'tokens_per_s:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 300
+
+[run]
+repeats = 3
+warmup = 1
+idle_seconds = 1
+cooldown_seconds = 0

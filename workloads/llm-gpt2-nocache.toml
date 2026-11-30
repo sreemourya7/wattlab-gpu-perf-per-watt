@@ -1,0 +1,16 @@
+# The same model with the KV cache switched off: every new token recomputes the
+# whole context. Comparing this with llm-gpt2 shows what the cache saves in energy.
+name = "llm-gpt2-nocache"
+description = "GPT-2 small greedy generation, 64 new tokens per completion, KV cache off"
+domain = "AI inference"
+command = ["{python}", "llm_generate.py", "--model", "gpt2", "--device", "cuda", "--seconds", "30", "--no-kv-cache"]
+metric_name = "tokens_per_s"
+metric_regex = 'tokens_per_s:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 600
+
+[run]
+repeats = 5
+warmup = 1
+idle_seconds = 10
+cooldown_seconds = 10
