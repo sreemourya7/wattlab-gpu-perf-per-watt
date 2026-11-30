@@ -1,5 +1,6 @@
 """Command line for wattlab.
 
+    wattlab doctor                                         check this machine first
     wattlab sample --seconds 10 --out trace.csv            record power for a fixed time
     wattlab probe                                          how often the sensor refreshes
     wattlab run --config workloads/matmul-cublas.toml      benchmark one workload
@@ -21,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from wattlab.config import ConfigError, RunSettings, find_configs, load_config
+from wattlab.doctor import print_checks, run_checks
 from wattlab.meter import MeterError, compare, load_meter_csv, synthesize_meter_log
 from wattlab.report import build_report
 from wattlab.runner import BenchmarkResult, run_benchmark
@@ -312,6 +314,13 @@ def cmd_fake_meter(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    print("wattlab doctor: checking this machine\n")
+    checks, advice = run_checks(gpu_index=args.gpu)
+    print_checks(checks, advice)
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     path = build_report(args.results, out_dir=args.out, title=args.title, charts=not args.no_charts)
     charts = sorted(p.name for p in (path.parent / "charts").glob("*.png")) if not args.no_charts else []
@@ -340,6 +349,10 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--out", help="folder for results (default: a new folder under results/)")
     bench.add_argument("--no-sensor", action="store_true",
                        help="for a GPU that cannot report power: record timing only, add power later with `compare`")
+
+    p = sub.add_parser("doctor", help="check this machine: can GPU power be read, which workloads can run")
+    p.add_argument("--gpu", type=int, default=0, help="GPU index (default 0)")
+    p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("sample", parents=[common], help="record GPU power for a fixed time")
     p.add_argument("--seconds", type=float, default=10.0)
@@ -404,7 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("fake-meter", help="invent a wall-meter log for saved results (to try `compare` without a meter)")
     p.add_argument("results", help="a folder made by `wattlab run` or `wattlab suite`")
     p.add_argument("--out", required=True, help="where to write the CSV")
-    p.add_argument("--interval", type=float, default=1.0, help="seconds between readings (default 1)")
+    p.add_argument("--interval", type=float, default=0.25, help="seconds between readings (default 0.25)")
     p.add_argument("--clock-offset", type=float, default=3.0, help="how far the fake meter's clock is behind (default 3)")
     p.add_argument("--noise", type=float, default=0.5, help="random wobble in watts (default 0.5)")
     p.set_defaults(func=cmd_fake_meter)
