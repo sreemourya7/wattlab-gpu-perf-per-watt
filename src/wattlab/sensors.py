@@ -82,6 +82,27 @@ class NvmlSensor:
         milliwatts = self._nvml.nvmlDeviceGetPowerUsage(self._handle)
         return milliwatts / 1000.0
 
+    def describe(self) -> dict:
+        """Facts about the card and driver, saved with every result.
+
+        A benchmark number means little without knowing what it was measured on.
+        Each field is optional: a GPU that does not report one simply leaves it out.
+        """
+        nvml = self._nvml
+        info: dict = {"gpu": self.name, "power_source": "NVML on-board sensor"}
+
+        def attempt(key: str, read) -> None:
+            try:
+                value = read()
+            except nvml.NVMLError:
+                return
+            info[key] = value.decode() if isinstance(value, bytes) else value
+
+        attempt("driver_version", nvml.nvmlSystemGetDriverVersion)
+        attempt("memory_total_mb", lambda: nvml.nvmlDeviceGetMemoryInfo(self._handle).total // (1024 * 1024))
+        attempt("power_limit_watts", lambda: nvml.nvmlDeviceGetPowerManagementLimit(self._handle) / 1000.0)
+        return info
+
     def read_temp_c(self) -> float | None:
         """GPU temperature in Celsius, or None if this GPU does not report it."""
         try:
@@ -154,6 +175,9 @@ class PhaseSimulatedSensor:
             "end": "loading",
             "process_end": "idle",
         }.get(event, self._phase)
+
+    def describe(self) -> dict:
+        return {"gpu": self.name, "power_source": "simulation (not a measurement)", "simulated": True}
 
     def read_watts(self) -> float:
         return self.levels[self._phase]

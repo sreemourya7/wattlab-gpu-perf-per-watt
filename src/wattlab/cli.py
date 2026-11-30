@@ -1,10 +1,12 @@
 """Command line for wattlab.
 
-    wattlab sample --seconds 10 --hz 10 --out trace.csv
-    wattlab probe
-    wattlab run --name demo -- python examples/fake_workload.py
+    wattlab sample --seconds 10 --out trace.csv            record power for a fixed time
+    wattlab probe                                          how often the sensor refreshes
+    wattlab run --config workloads/matmul-cublas.toml      benchmark one workload
+    wattlab run --name demo -- python my_benchmark.py      benchmark any command
+    wattlab suite workloads/                               benchmark every config in a folder
 
-Add --sim to either command to use the simulated sensor (no GPU needed).
+Add --sim to any command to use a simulated sensor (no GPU needed).
 """
 
 from __future__ import annotations
@@ -13,20 +15,46 @@ import argparse
 import math
 import sys
 import time
-
 from datetime import datetime
 from pathlib import Path
 
+from wattlab.config import ConfigError, RunSettings, find_configs, load_config
 from wattlab.runner import BenchmarkResult, run_benchmark
 from wattlab.sampler import PowerSampler, estimate_refresh_period
 from wattlab.sensors import NvmlSensor, PhaseSimulatedSensor, PowerSensor, SensorError, SimulatedSensor
+from wattlab.suite import run_suite
 from wattlab.workload import Workload, WorkloadError
+
+DEFAULT_METRIC_REGEX = Workload.__dataclass_fields__["metric_regex"].default
 
 
 def open_sensor(args: argparse.Namespace) -> PowerSensor:
     if args.sim:
         return SimulatedSensor(update_period=0.1)
     return NvmlSensor(gpu_index=args.gpu)
+
+
+def open_benchmark_sensor(args: argparse.Namespace):
+    """Sensor for run/suite. The simulated one also needs to hear what the workload is doing."""
+    if args.sim:
+        sensor = PhaseSimulatedSensor()
+        return sensor, sensor.on_phase
+    return NvmlSensor(gpu_index=args.gpu), None
+
+
+def timestamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def run_overrides(args: argparse.Namespace) -> dict:
+    """Run settings typed on the command line. Unset ones stay None and do not override."""
+    return {
+        "repeats": args.repeats,
+        "warmup": args.warmup,
+        "idle_seconds": args.idle_seconds,
+        "cooldown_seconds": args.cooldown,
+        "hz": args.hz,
+    }
 
 
 def cmd_sample(args: argparse.Namespace) -> int:
@@ -79,44 +107,48 @@ def cmd_run(args: argparse.Namespace) -> int:
     command = list(args.workload_command)
     if command and command[0] == "--":
         command = command[1:]
-    if not command:
-        print("Give the workload command after --, for example:", file=sys.stderr)
+
+    meta: dict = {}
+    if args.config:
+        if command:
+            print("Use either --config or a command after --, not both.", file=sys.stderr)
+            return 2
+        config = load_config(args.config)
+        workload = config.workload
+        settings = config.settings.merged(run_overrides(args))
+        meta = {"description": config.description, "domain": config.domain, "config": Path(args.config).name}
+    elif command:
+        workload = Workload(
+            name=args.name or "workload",
+            command=command,
+            metric_name=args.metric_name or "score",
+            metric_regex=args.metric_regex or DEFAULT_METRIC_REGEX,
+            metric_kind=args.metric_kind or "rate",
+            timeout_s=args.timeout,
+        )
+        settings = RunSettings().merged(run_overrides(args))
+    else:
+        print("Give a config file or a command, for example:", file=sys.stderr)
+        print("  wattlab run --config workloads/matmul-cublas.toml", file=sys.stderr)
         print("  wattlab run --name demo -- python examples/fake_workload.py", file=sys.stderr)
         return 2
 
-    workload = Workload(
-        name=args.name,
-        command=command,
-        metric_name=args.metric_name,
-        metric_regex=args.metric_regex,
-        metric_kind=args.metric_kind,
-        timeout_s=args.timeout,
-    )
-    on_phase = None
-    if args.sim:
-        sensor: PowerSensor = PhaseSimulatedSensor()
-        on_phase = sensor.on_phase
-    else:
-        sensor = NvmlSensor(gpu_index=args.gpu)
-
-    out_dir = args.out
-    if out_dir is None:
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        out_dir = Path("results") / args.name / stamp
-
-    print(f"Workload: {workload.name}   command: {' '.join(command)}")
+    sensor, on_phase = open_benchmark_sensor(args)
+    out_dir = Path(args.out) if args.out else Path("results") / workload.name / timestamp()
+    print(f"Workload: {workload.name}   command: {' '.join(workload.command)}")
     print(f"Sensor:   {sensor.name}")
     try:
         result = run_benchmark(
             workload,
             sensor,
-            hz=args.hz,
-            repeats=args.repeats,
-            warmup=args.warmup,
-            idle_seconds=args.idle_seconds,
-            cooldown_seconds=args.cooldown,
+            hz=settings.hz,
+            repeats=settings.repeats,
+            warmup=settings.warmup,
+            idle_seconds=settings.idle_seconds,
+            cooldown_seconds=settings.cooldown_seconds,
             out_dir=out_dir,
             on_phase=on_phase,
+            meta=meta,
         )
     finally:
         sensor.close()
@@ -129,7 +161,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 def print_summary(result: BenchmarkResult, workload: Workload) -> None:
     s = result.summary
     n = s["efficiency"]["n"]
-    unit = f"{workload.metric_name} per watt" if workload.metric_kind == "rate" else f"{workload.metric_name} per joule"
+    unit = efficiency_unit(workload.metric_name, workload.metric_kind)
 
     def line(label: str, stats: dict, unit_text: str) -> None:
         if stats.get("n", 0) == 0:
@@ -150,6 +182,43 @@ def print_summary(result: BenchmarkResult, workload: Workload) -> None:
         print(f"  note: {warning}")
 
 
+def efficiency_unit(metric_name: str, metric_kind: str) -> str:
+    return f"{metric_name} per watt" if metric_kind == "rate" else f"{metric_name} per joule"
+
+
+def cmd_suite(args: argparse.Namespace) -> int:
+    configs = find_configs(args.targets)
+    if not configs:
+        print("No config files found. Point at .toml files or a folder that holds them.", file=sys.stderr)
+        return 2
+
+    sensor, on_phase = open_benchmark_sensor(args)
+    out_dir = Path(args.out) if args.out else Path("results") / f"suite-{timestamp()}"
+    print(f"Suite of {len(configs)} workload(s)   sensor: {sensor.name}")
+    try:
+        index = run_suite(configs, sensor, out_dir, overrides=run_overrides(args), on_phase=on_phase)
+    finally:
+        sensor.close()
+
+    print("\nSuite summary")
+    print(f"  {'workload':<20} {'score':>12} {'power':>9}   {'efficiency':<34} spread")
+    failed = 0
+    for entry in index["workloads"]:
+        if entry["status"] != "ok":
+            failed += 1
+            print(f"  {entry['name']:<20} FAILED: {entry['reason'].splitlines()[0]}")
+            continue
+        unit = efficiency_unit(entry["metric_name"], entry["metric_kind"])
+        print(
+            f"  {entry['name']:<20} {entry['metric_mean']:>12.4g} {entry['mean_watts']:>7.1f} W "
+            f"  {(format(entry['efficiency_mean'], '.4g') + ' ' + unit):<34} CV {entry['efficiency_cv_percent']:.1f}%"
+        )
+    if index["system"].get("simulated"):
+        print("\n  Power numbers above come from the simulated sensor. They are not measurements.")
+    print(f"\nSaved to {out_dir}")
+    return 1 if failed == len(index["workloads"]) else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wattlab", description="GPU performance-per-watt measurement.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -157,6 +226,16 @@ def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--gpu", type=int, default=0, help="GPU index (default 0)")
     common.add_argument("--sim", action="store_true", help="use the simulated sensor instead of a real GPU")
+
+    # Shared by `run` and `suite`. No defaults here: an unset flag must not
+    # override what a config file says.
+    bench = argparse.ArgumentParser(add_help=False)
+    bench.add_argument("--repeats", type=int, help="measured runs (default 5)")
+    bench.add_argument("--warmup", type=int, help="runs thrown away first (default 1)")
+    bench.add_argument("--idle-seconds", type=float, help="idle baseline length (default 5)")
+    bench.add_argument("--cooldown", type=float, help="pause between runs in seconds (default 2)")
+    bench.add_argument("--hz", type=float, help="samples per second (default 10)")
+    bench.add_argument("--out", help="folder for results (default: a new folder under results/)")
 
     p = sub.add_parser("sample", parents=[common], help="record GPU power for a fixed time")
     p.add_argument("--seconds", type=float, default=10.0)
@@ -170,28 +249,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "run",
-        parents=[common],
-        help="benchmark a workload: idle baseline, warm-up, repeated measured runs",
-        usage="wattlab run [options] -- <workload command>",
+        parents=[common, bench],
+        help="benchmark one workload: idle baseline, warm-up, repeated measured runs",
+        usage="wattlab run [options] --config FILE   |   wattlab run [options] -- <command>",
     )
-    p.add_argument("--name", default="workload", help="short name for this workload")
-    p.add_argument("--metric-name", default="score", help="what the workload's number is called, e.g. gflops")
-    p.add_argument(
-        "--metric-regex",
-        default=Workload.__dataclass_fields__["metric_regex"].default,
-        help="pattern that finds the number in the workload's output (first group = the number)",
-    )
-    p.add_argument("--metric-kind", choices=["rate", "count"], default="rate",
+    p.add_argument("--config", help="workload config file (.toml)")
+    p.add_argument("--name", help="short name for the workload (command form)")
+    p.add_argument("--metric-name", help="what the workload's number is called, e.g. gflops")
+    p.add_argument("--metric-regex", help="pattern that finds the number in the output (first group = the number)")
+    p.add_argument("--metric-kind", choices=["rate", "count"],
                    help="rate = units per second, count = total units of work")
-    p.add_argument("--repeats", type=int, default=5, help="measured runs (default 5)")
-    p.add_argument("--warmup", type=int, default=1, help="runs thrown away first (default 1)")
-    p.add_argument("--idle-seconds", type=float, default=5.0, help="idle baseline length (default 5)")
-    p.add_argument("--cooldown", type=float, default=2.0, help="pause between runs in seconds (default 2)")
-    p.add_argument("--hz", type=float, default=10.0, help="samples per second (default 10)")
     p.add_argument("--timeout", type=float, default=None, help="stop a run after this many seconds")
-    p.add_argument("--out", default=None, help="folder for results (default results/<name>/<time>)")
     p.add_argument("workload_command", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser(
+        "suite", parents=[common, bench], help="benchmark several workload configs into one results folder"
+    )
+    p.add_argument("targets", nargs="+", help="config files, or folders containing .toml configs")
+    p.set_defaults(func=cmd_suite)
     return parser
 
 
@@ -205,6 +281,12 @@ def main(argv: list[str] | None = None) -> int:
     except WorkloadError as exc:
         print(f"Workload problem: {exc}", file=sys.stderr)
         return 3
+    except ConfigError as exc:
+        print(f"Config problem: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

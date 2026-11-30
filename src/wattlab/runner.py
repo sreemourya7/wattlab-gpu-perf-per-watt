@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
 import subprocess
 import threading
 import time
@@ -64,6 +65,8 @@ class BenchmarkResult:
     idle_seconds: float
     idle_watts: float
     cooldown_seconds: float
+    system: dict = field(default_factory=dict)   # GPU, driver, where the power numbers came from
+    meta: dict = field(default_factory=dict)     # description, domain, config file
     runs: list[RunRecord] = field(default_factory=list)
     summary: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
@@ -152,8 +155,11 @@ def run_once(
         finally:
             if timer:
                 timer.cancel()
-        t_proc_end = sampler.elapsed()
-        notify("process_end")
+            if proc.poll() is None:  # we are leaving early (for example Ctrl+C): do not leave it running
+                proc.kill()
+                proc.wait()
+            t_proc_end = sampler.elapsed()
+            notify("process_end")
 
     output = "".join(lines)
     if timed_out.is_set():
@@ -179,10 +185,13 @@ def run_benchmark(
     out_dir: str | Path | None = None,
     on_phase: PhaseHook | None = None,
     log: Callable[[str], None] = print,
+    meta: dict | None = None,
 ) -> BenchmarkResult:
     """Idle baseline, warm-up runs, measured runs, summary. Optionally saved to out_dir."""
     if repeats < 1:
         raise ValueError("repeats must be at least 1")
+    describe = getattr(sensor, "describe", lambda: {"gpu": sensor.name})
+    _check_program_exists(workload)  # fail now, not after the idle measurement
 
     result = BenchmarkResult(
         workload=asdict(workload),
@@ -193,6 +202,8 @@ def run_benchmark(
         idle_seconds=idle_seconds,
         idle_watts=0.0,
         cooldown_seconds=cooldown_seconds,
+        system=describe(),
+        meta=dict(meta or {}),
     )
     out_path = Path(out_dir) if out_dir else None
     if out_path:
@@ -270,6 +281,18 @@ def run_benchmark(
     if out_path:
         result.to_json(out_path / "result.json")
     return result
+
+
+def _check_program_exists(workload: Workload) -> None:
+    program = workload.command[0]
+    if shutil.which(program):
+        return
+    if (Path(workload.cwd or ".") / program).exists():
+        return
+    raise WorkloadError(
+        f"could not start {program!r}: the program was not found. "
+        "Check that it is installed, or put its full path in the command."
+    )
 
 
 def _collect_warnings(result: BenchmarkResult, measured: list[RunRecord]) -> list[str]:
