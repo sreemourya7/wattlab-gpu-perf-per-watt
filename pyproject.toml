@@ -9,10 +9,14 @@ description = "Measure GPU performance per watt, and check how far the GPU's own
 requires-python = ">=3.10"
 dependencies = [
     "nvidia-ml-py",   # official NVIDIA bindings; imported as `pynvml`
+    "tomli; python_version < '3.11'",   # TOML reader (built into Python 3.11+)
 ]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# What the bundled workloads need. Install PyTorch's CUDA build first, following
+# pytorch.org, so that pip does not pick a CPU-only one.
+workloads = ["numpy", "torch", "transformers"]
 
 [project.scripts]
 wattlab = "wattlab.cli:main"
