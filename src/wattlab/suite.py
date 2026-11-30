@@ -57,6 +57,7 @@ def run_suite(
             entry.update(name=workload.name, folder=folder, domain=config.domain, description=config.description)
 
             log(f"\n[{number}/{len(config_paths)}] {workload.name}: {config.description}")
+            getattr(sensor, "new_workload", lambda name: None)(workload.name)  # simulated sensors vary by workload
             result = run_benchmark(
                 workload,
                 sensor,

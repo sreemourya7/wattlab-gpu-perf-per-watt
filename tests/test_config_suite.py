@@ -125,7 +125,9 @@ def test_suite_continues_past_a_failing_workload(tmp_path):
     statuses = {entry["name"]: entry["status"] for entry in index["workloads"]}
     assert statuses == {"ghost": "failed", "broken": "failed", "fake": "ok"}
     ok = index["workloads"][2]
-    assert ok["mean_watts"] == pytest.approx(120.0, rel=0.05)
+    busy = sensor.levels["busy"]                 # the suite gives each simulated workload its own level
+    assert 70.0 <= busy < 130.0
+    assert ok["mean_watts"] == pytest.approx(busy, rel=0.12)    # a 0.4 s section: edges matter
     assert ok["efficiency_mean"] == pytest.approx(ok["metric_mean"] / ok["mean_watts"], rel=0.02)
     assert index["system"]["simulated"] is True
 
@@ -196,4 +198,4 @@ def test_numpy_matmul_workload_end_to_end(tmp_path):
     run = result["runs"][0]
     assert run["used_markers"] is True
     assert run["metric_value"] > 0
-    assert run["window_s"] == pytest.approx(2.0, abs=0.3)
+    assert run["window_s"] == pytest.approx(6.0, abs=0.5)

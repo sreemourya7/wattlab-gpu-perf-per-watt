@@ -12,6 +12,7 @@ whether the number comes from a real GPU or from a simulation.
 from __future__ import annotations
 
 import time
+import zlib
 from typing import Callable, Protocol
 
 
@@ -167,6 +168,15 @@ class PhaseSimulatedSensor:
         self.name = "simulated GPU"
         self.levels = {"idle": idle_watts, "loading": loading_watts, "busy": busy_watts}
         self._phase = "idle"
+
+    def new_workload(self, name: str) -> None:
+        """Give each workload its own made-up busy power (70 to 129 W, fixed by its name).
+
+        Real workloads draw different amounts of power; without this every
+        simulated one would sit at the same level and the comparisons in the
+        report would have nothing to show.
+        """
+        self.levels["busy"] = 70.0 + zlib.crc32(name.encode()) % 60
 
     def on_phase(self, event: str) -> None:
         self._phase = {
