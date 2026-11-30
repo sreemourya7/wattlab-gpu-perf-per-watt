@@ -27,10 +27,7 @@ import sys
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-try:
-    import tomllib  # Python 3.11+
-except ModuleNotFoundError:  # Python 3.10
-    import tomli as tomllib
+import tomllib
 
 from wattlab.workload import Workload
 

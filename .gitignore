@@ -5,5 +5,7 @@ __pycache__/
 venv/
 build/
 dist/
-# measurement output; curated results get committed separately under results/
-*.trace.csv
+
+# Trial runs and simulated data stay local. Only published measurements are tracked.
+results/*
+!results/published/

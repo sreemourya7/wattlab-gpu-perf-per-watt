@@ -128,6 +128,7 @@ def run_once(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                errors="replace",
                 bufsize=1,
                 cwd=workload.cwd,
                 env=env,
@@ -172,7 +173,9 @@ def run_once(
         raise WorkloadError(f"{workload.name} was stopped after the {workload.timeout_s:g} s time limit")
     if exit_code != 0:
         tail = "".join(lines[-15:])
-        raise WorkloadError(f"{workload.name} exited with code {exit_code}. Last output:\n{tail}")
+        last_line = next((line.strip() for line in reversed(lines) if line.strip()), "no output")
+        # The first line carries the reason on its own, because summaries show only that line.
+        raise WorkloadError(f"{workload.name} exited with code {exit_code}: {last_line}\nLast output:\n{tail}")
 
     used_markers = t_begin is not None and t_end is not None
     if used_markers:

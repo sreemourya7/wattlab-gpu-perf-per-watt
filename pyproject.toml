@@ -4,16 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wattlab"
-version = "0.1.0"
+version = "1.0.0"
 description = "Measure GPU performance per watt, and check how far the GPU's own power sensor can be trusted."
-requires-python = ">=3.10"
+readme = "README.md"
+requires-python = ">=3.11"
+keywords = ["gpu", "benchmark", "power", "energy", "performance-per-watt", "nvml"]
 dependencies = [
     "nvidia-ml-py",   # official NVIDIA bindings; imported as `pynvml`
-    "tomli; python_version < '3.11'",   # TOML reader (built into Python 3.11+)
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "numpy", "matplotlib"]   # everything the test suite uses
 # What the bundled workloads need. Install PyTorch's CUDA build first, following
 # pytorch.org, so that pip does not pick a CPU-only one.
 workloads = ["numpy", "torch", "transformers"]
