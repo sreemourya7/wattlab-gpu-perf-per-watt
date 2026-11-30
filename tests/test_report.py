@@ -8,9 +8,8 @@ import pytest
 
 from wattlab import report as report_module
 from wattlab.cli import main
-from wattlab.meter import compare, synthesize_meter_log
+from wattlab.meter import compare, load_benchmarks, synthesize_meter_log
 from wattlab.report import Entry, build_report, findings, fmt, head_to_head_groups, pct, table
-from wattlab.meter import load_benchmarks
 from wattlab.runner import run_benchmark
 from wattlab.sensors import NullSensor, PhaseSimulatedSensor
 from wattlab.workload import Workload
@@ -83,7 +82,7 @@ def test_percent_and_table_formatting():
 def test_single_benchmark_report_without_charts(tmp_path):
     benchmark(tmp_path / "one", "solo")
     path = build_report(tmp_path / "one", charts=False, title="Solo run")
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     assert path.name == "report.md"
     assert text.startswith("# Solo run")
     assert "**Simulated data.** The power sensor in this report was simulated." in text
@@ -100,7 +99,7 @@ def test_single_benchmark_report_without_charts(tmp_path):
 
 def test_suite_report_has_every_section_and_chart(suite):
     path = build_report(suite)
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     for heading in ["## Test system", "## Findings", "## Results", "## Head to head",
                     "## GPU sensor against the wall meter", "## Repeatability and power traces",
                     "## Measurement notes", "## Method"]:
@@ -131,6 +130,11 @@ def test_findings_are_worked_out_from_the_numbers(suite):
     slope = comparison["wall_vs_sensor_fit"]["slope"]
     assert slope == pytest.approx(1 / ADAPTER, rel=0.08)
     assert f"appeared as {slope:.2f} W at the wall" in joined
+    assert "treat this slope as rough" not in joined               # 45 W to 105 W is a wide enough range
+
+    narrow = dict(comparison["wall_vs_sensor_fit"], sensor_min_watts=97.0, sensor_max_watts=109.0)
+    rough = "\n".join(findings(entries, {"wall_vs_sensor_fit": narrow}))
+    assert "narrow range of GPU power (97 to 109 W above idle), so treat this slope as rough" in rough
 
     # Idle is the biggest share of the lowest-power workload: 15 W of about 60 W.
     low = next(e for e in entries if e.name == "low")
@@ -140,7 +144,7 @@ def test_findings_are_worked_out_from_the_numbers(suite):
 
 
 def test_results_table_matches_the_saved_json(suite):
-    text = build_report(suite, charts=False).read_text()
+    text = build_report(suite, charts=False).read_text(encoding="utf-8")
     result = json.loads((suite / "mid" / "result.json").read_text())
     watts = result["summary"]["mean_watts"]["mean"]
     efficiency = result["summary"]["efficiency"]["mean"]
@@ -157,7 +161,7 @@ def test_report_can_be_written_somewhere_else(suite, tmp_path):
 
 def test_missing_chart_library_is_explained(suite, tmp_path, monkeypatch):
     monkeypatch.setattr(report_module, "_pyplot", lambda: None)
-    text = build_report(suite, out_dir=tmp_path).read_text()
+    text = build_report(suite, out_dir=tmp_path).read_text(encoding="utf-8")
     assert "Charts were skipped because matplotlib is not installed" in text
     assert "![" not in text
     assert "## Results" in text                                     # the tables are still there
@@ -174,7 +178,7 @@ def test_timing_only_report_uses_the_wall_meter_for_power(tmp_path):
     (folder / "suite.json").write_text(json.dumps({"system": NullSensor().describe(), "workloads": entries}))
     compare(folder, synthesize_meter_log(folder, interval_s=0.25))
 
-    text = build_report(folder).read_text()
+    text = build_report(folder).read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| first | Smoke test |"))
     assert row.count("–") == 4                                      # no GPU power, energy or efficiency columns
     assert "none (timing only)" in text
@@ -192,5 +196,5 @@ def test_cli_report(suite, tmp_path, capsys):
     assert main(["report", str(suite), "--out", str(tmp_path / "r"), "--title", "From the CLI"]) == 0
     out = capsys.readouterr().out
     assert "report.md" in out and "Charts:" in out
-    assert (tmp_path / "r" / "report.md").read_text().startswith("# From the CLI")
+    assert (tmp_path / "r" / "report.md").read_text(encoding="utf-8").startswith("# From the CLI")
     assert main(["report", str(tmp_path / "nothing-here")]) == 2

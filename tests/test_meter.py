@@ -168,9 +168,38 @@ def test_clock_offset_is_recovered_from_shapes_alone():
     # ... seen by a meter whose clock is 7.5 s behind (so its pulse is at 92.5..122.5).
     meter_times = [t * 0.5 for t in range(0, 500)]
     meter = MeterLog(meter_times, [170.0 if 92.5 <= t <= 122.5 else 47.0 for t in meter_times])
-    offset, score = estimate_clock_offset(meter, ref_times, ref_values, search_s=20, step_s=0.25)
+    offset, score, ambiguous = estimate_clock_offset(meter, ref_times, ref_values, search_s=20, step_s=0.25)
     assert offset == pytest.approx(7.5, abs=0.5)
     assert score > 0.95
+    assert not ambiguous
+
+
+def test_a_shift_that_leaves_the_meter_not_covering_the_benchmark_is_never_chosen():
+    # A regular cycle (2 s busy, 1 s pause, five times) looks the same one cycle later.
+    # The meter log only just covers the benchmark, so the one-cycle-late shift would
+    # run off its end and must be ruled out.
+    def busy(t):
+        return 10.0 <= t < 25.0 and (t - 10.0) % 3.0 < 2.0
+
+    ref_times = [8.0 + 0.1 * i for i in range(190)]                 # 8 s .. 27 s on the PC's clock
+    ref_values = [120.0 if busy(t) else 15.0 for t in ref_times]
+    meter_times = [5.0 + 0.25 * i for i in range(89)]                # 5 s .. 27 s on the meter's clock
+    meter = MeterLog(meter_times, [170.0 if busy(t + 1.0) else 47.0 for t in meter_times])   # meter is 1 s behind
+    offset, _score, _ambiguous = estimate_clock_offset(meter, ref_times, ref_values, search_s=10, step_s=0.25)
+    assert offset == pytest.approx(1.0, abs=0.3)
+
+
+def test_a_repeating_pattern_with_room_to_slide_is_reported_as_ambiguous():
+    def busy(t):
+        return (t % 3.0) < 2.0                                       # the cycle never stops
+
+    ref_times = [30.0 + 0.1 * i for i in range(150)]
+    ref_values = [120.0 if busy(t) else 15.0 for t in ref_times]
+    meter_times = [0.25 * i for i in range(400)]                     # a long log: every shift stays covered
+    meter = MeterLog(meter_times, [170.0 if busy(t) else 47.0 for t in meter_times])
+    _offset, score, ambiguous = estimate_clock_offset(meter, ref_times, ref_values, search_s=10, step_s=0.25)
+    assert score > 0.9
+    assert ambiguous
 
 
 # ---- full comparison on a saved benchmark ------------------------------------

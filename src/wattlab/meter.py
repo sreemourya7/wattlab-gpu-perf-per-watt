@@ -316,6 +316,9 @@ def load_benchmarks(target: str | Path) -> list[SavedBenchmark]:
 # Lining the two clocks up
 # ---------------------------------------------------------------------------
 
+AMBIGUITY_GAP_S = 3.0     # shifts at least this far from the best one count as "a different answer"
+AMBIGUITY_MARGIN = 0.02   # ... and are worrying if they score within this much of it
+
 def estimate_clock_offset(
     meter: MeterLog,
     ref_times: list[float],
@@ -323,31 +326,44 @@ def estimate_clock_offset(
     search_s: float = 30.0,
     step_s: float = 0.25,
     max_points: int = 800,
-) -> tuple[float, float]:
+) -> tuple[float, float, bool]:
     """Find the shift that makes the meter's shape best match the reference.
 
     We try every shift from -search_s to +search_s. For each one we read the
     meter at the reference's time points and score how well the two series
     rise and fall together (correlation). The best-scoring shift wins.
 
-    Returns (offset, correlation), where pc_time = meter_time + offset.
+    A shift is only allowed if the meter log still covers the whole reference
+    after it. Without that rule a wrong shift can score well simply because a
+    benchmark repeats: run, pause, run, pause looks the same one cycle later.
+
+    Returns (offset, correlation, ambiguous), where pc_time = meter_time + offset.
+    `ambiguous` is True when a clearly different shift scored almost as well,
+    which means the pattern repeats and the answer should be checked by hand.
     """
-    if len(ref_times) < 3:
-        return 0.0, 0.0
+    if len(ref_times) < 3 or not meter.times:
+        return 0.0, 0.0, False
     stride = max(1, len(ref_times) // max_points)
     times = ref_times[::stride]
     values = ref_values[::stride]
+    ref_start, ref_end = min(ref_times), max(ref_times)
 
-    best_offset, best_score = 0.0, -2.0
+    scores: list[tuple[float, float]] = []
     steps = int(round(search_s / step_s))
     for k in range(-steps, steps + 1):
         offset = k * step_s
+        if not meter.covers(ref_start - offset, ref_end - offset):
+            continue
         readings = [meter.watts_at(t - offset) for t in times]
-        score = correlation(values, readings)
-        # On a tie prefer the smaller shift.
-        if score > best_score + 1e-12 or (abs(score - best_score) <= 1e-12 and abs(offset) < abs(best_offset)):
-            best_offset, best_score = offset, score
-    return best_offset, best_score
+        scores.append((offset, correlation(values, readings)))
+    if not scores:
+        return 0.0, 0.0, False
+
+    # Best score wins; on an exact tie prefer the smaller shift.
+    best_offset, best_score = max(scores, key=lambda pair: (pair[1], -abs(pair[0])))
+    rivals = [score for offset, score in scores if abs(offset - best_offset) >= AMBIGUITY_GAP_S]
+    ambiguous = bool(rivals) and best_score - max(rivals) < AMBIGUITY_MARGIN
+    return best_offset, best_score, ambiguous
 
 
 # ---------------------------------------------------------------------------
@@ -401,8 +417,14 @@ def compare(
                 times, values = bench.reference_series()
                 ref_times += times
                 ref_values += values
-            offset, score = estimate_clock_offset(meter, ref_times, ref_values, search_s=search_s)
+            offset, score, ambiguous = estimate_clock_offset(meter, ref_times, ref_values, search_s=search_s)
             meter_info.update(clock_offset_s=offset, offset_method="auto", offset_correlation=score)
+            if ambiguous:
+                notes.append(
+                    "Another clock offset, several seconds away, matched almost as well as the one chosen. "
+                    "This happens when a benchmark is a regular cycle of short runs. Use longer runs or a longer "
+                    "idle period, or set the offset by hand with --clock-offset."
+                )
             if score < 0.5:
                 notes.append(
                     f"The meter's shape matched the benchmark only weakly (correlation {score:.2f}). "
@@ -439,6 +461,7 @@ def compare(
     ys = [r["wall_delta_watts"] for o in outputs for r in o["runs"] if r.get("sensor_delta_watts") is not None]
     fit = linear_fit(xs, ys)
     if fit and len(set(round(x, 1) for x in xs)) >= 3:
+        fit["sensor_min_watts"], fit["sensor_max_watts"] = min(xs), max(xs)
         overall["wall_vs_sensor_fit"] = fit
 
     if save:

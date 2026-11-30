@@ -173,10 +173,18 @@ def findings(entries: list[Entry], suite_comparison: dict | None) -> list[str]:
 
     fit = (suite_comparison or {}).get("wall_vs_sensor_fit")
     if fit:
-        lines.append(
+        line = (
             f"Across {fit['n']} runs, each extra watt reported by the GPU sensor appeared as "
             f"{fit['slope']:.2f} W at the wall (R² = {fit['r_squared']:.3f})."
         )
+        low, high = fit.get("sensor_min_watts"), fit.get("sensor_max_watts")
+        if low is not None and high and (high - low) < 0.25 * high:
+            # A line through points that sit close together can tilt a lot from a little noise.
+            line += (
+                f" The runs span a narrow range of GPU power ({fmt(low)} to {fmt(high)} W above idle), "
+                "so treat this slope as rough."
+            )
+        lines.append(line)
 
     with_idle = [e for e in entries if e.idle_share is not None]
     if with_idle:
