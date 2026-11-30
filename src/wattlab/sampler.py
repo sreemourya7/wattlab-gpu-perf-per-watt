@@ -70,9 +70,37 @@ class PowerTrace:
             return 0.0
         return (len(self.samples) - 1) / self.duration_s
 
+    def watts_at(self, t: float) -> float:
+        """Power at any moment, read off the straight line between the two nearest samples."""
+        if not self.samples:
+            return 0.0
+        if t <= self.samples[0].t:
+            return self.samples[0].watts
+        if t >= self.samples[-1].t:
+            return self.samples[-1].watts
+        for a, b in zip(self.samples, self.samples[1:]):
+            if a.t <= t <= b.t:
+                if b.t == a.t:
+                    return b.watts
+                share = (t - a.t) / (b.t - a.t)
+                return a.watts + share * (b.watts - a.watts)
+        return self.samples[-1].watts
+
     def window(self, t_start: float, t_end: float) -> "PowerTrace":
-        """A new trace holding only the samples between two times."""
-        kept = [s for s in self.samples if t_start <= s.t <= t_end]
+        """A new trace covering exactly the time range t_start..t_end.
+
+        The range rarely begins and ends exactly on a sample, so we add one
+        estimated point at each edge. Without them the partial slices at both
+        ends would be dropped and short runs would lose energy.
+        """
+        if not self.samples or t_end < t_start:
+            return PowerTrace([], self.sensor_name, self.started_at_unix)
+        t_start = max(t_start, self.samples[0].t)
+        t_end = min(t_end, self.samples[-1].t)
+        inner = [s for s in self.samples if t_start < s.t < t_end]
+        kept = [Sample(t_start, self.watts_at(t_start)), *inner]
+        if t_end > t_start:
+            kept.append(Sample(t_end, self.watts_at(t_end)))
         return PowerTrace(kept, self.sensor_name, self.started_at_unix)
 
     def to_csv(self, path: str | Path) -> None:
