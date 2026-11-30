@@ -2,7 +2,7 @@
 
 Measure GPU performance per watt, and check how far the GPU's own power sensor can be trusted.
 
-Status: Part 4 of 6 (sampler + benchmark runner + workloads + wall-meter comparison). The full README arrives with the final part.
+Status: Part 5 of 6 (sampler + benchmark runner + workloads + wall-meter comparison + report). The full README arrives with the final part.
 
 ## Setup (Windows PowerShell)
 
@@ -13,16 +13,17 @@ cd wattlab
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-pip install numpy transformers      # plus the CUDA build of PyTorch, from pytorch.org
+pip install numpy transformers matplotlib      # plus the CUDA build of PyTorch, from pytorch.org
 ```
 
 ## Try it without a GPU
 
 ```powershell
-pytest                                        # 78 checks
-wattlab suite --sim workloads\smoke --out results\try       # two CPU workloads, simulated power sensor
+pytest                                        # 95 checks
+wattlab suite --sim workloads\smoke --out results\try       # three CPU workloads, simulated power sensor
 wattlab fake-meter results\try --out results\try-meter.csv  # an invented wall-meter log
 wattlab compare results\try --meter-csv results\try-meter.csv
+wattlab report results\try                                  # writes results\try\report.md and charts
 ```
 
 ## Run on the GPU
@@ -50,6 +51,16 @@ wattlab compare results\suite-<time>\matmul-cublas --manual-idle 47 --manual-bus
 
 If the GPU cannot report its own power, add `--no-sensor` to `run` or `suite`. The benchmark
 then records timing only, and `compare` supplies all the power numbers from the meter.
+
+## Write the report
+
+```powershell
+wattlab report results\suite-<time>
+```
+
+This writes `report.md` and a `charts` folder inside the results folder: test system, findings,
+results table, head-to-head comparisons, the wall-meter check, and every caveat the tool raised.
+It only reads saved files, so it can be run again at any time.
 
 ## Bundled workloads
 

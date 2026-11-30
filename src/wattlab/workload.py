@@ -17,6 +17,11 @@ RATE = "rate"    # the metric is "units per second"  (GFLOPS, tokens/s, frames/s
 COUNT = "count"  # the metric is "total units done"  (tokens generated, frames rendered)
 
 
+def efficiency_unit(metric_name: str, metric_kind: str) -> str:
+    """How to write an efficiency figure: speed per watt, or work per joule."""
+    return f"{metric_name} per watt" if metric_kind == RATE else f"{metric_name} per joule"
+
+
 class WorkloadError(RuntimeError):
     """The workload crashed, timed out, or did not print its metric."""
 

@@ -55,6 +55,7 @@ class MeterLog:
     times: list[float] = field(default_factory=list)
     watts: list[float] = field(default_factory=list)
     source: str = ""
+    simulated: bool = False   # True for logs invented by `wattlab fake-meter`
 
     def __post_init__(self) -> None:
         if len(self.times) != len(self.watts):
@@ -69,7 +70,7 @@ class MeterLog:
 
     def shifted(self, offset_s: float) -> "MeterLog":
         """The same log moved onto the PC's clock: pc_time = meter_time + offset."""
-        return MeterLog([t + offset_s for t in self.times], list(self.watts), self.source)
+        return MeterLog([t + offset_s for t in self.times], list(self.watts), self.source, self.simulated)
 
     def watts_at(self, t: float) -> float:
         """Reading at any moment, on the straight line between the two nearest readings."""
@@ -103,12 +104,15 @@ class MeterLog:
 
     def to_csv(self, path: str | Path) -> None:
         with open(path, "w", newline="") as f:
+            if self.simulated:
+                f.write(SIMULATED_MARK + "\n")
             writer = csv.writer(f)
             writer.writerow(["timestamp", "power_w"])
             for t, w in zip(self.times, self.watts):
                 writer.writerow([f"{t:.3f}", f"{w:.2f}"])
 
 
+SIMULATED_MARK = "# simulated meter log made by wattlab fake-meter; not a measurement"
 TIME_HINTS = ("time", "date", "stamp")
 WATT_HINTS = ("watt", "power", "active")
 COMMON_TIME_FORMATS = (
@@ -185,9 +189,12 @@ def load_meter_csv(
         text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError as exc:
         raise MeterError(f"meter log not found: {path}") from exc
-    first_line = text.splitlines()[0] if text.strip() else ""
+    all_lines = text.splitlines()
+    simulated = any(line.startswith("#") and "simulated" in line for line in all_lines[:5])
+    lines = [line for line in all_lines if not line.startswith("#")]  # comment lines are not data
+    first_line = lines[0] if lines else ""
     delimiter = max(",;\t", key=first_line.count)
-    rows = [row for row in csv.reader(text.splitlines(), delimiter=delimiter) if any(cell.strip() for cell in row)]
+    rows = [row for row in csv.reader(lines, delimiter=delimiter) if any(cell.strip() for cell in row)]
     if not rows:
         raise MeterError(f"{path} is empty")
 
@@ -228,7 +235,7 @@ def load_meter_csv(
     if time_format == "elapsed":
         first = times[0]
         times = [start_unix + (t - first) for t in times]
-    return MeterLog(times, watts, source=path.name)
+    return MeterLog(times, watts, source=path.name, simulated=simulated)
 
 
 # ---------------------------------------------------------------------------
@@ -380,6 +387,7 @@ def compare(
     ]
     meter_info: dict = {"source": "hand-read values"} if manual else {
         "source": meter.source,
+        "simulated": meter.simulated,
         "readings": len(meter.times),
         "median_interval_s": meter.median_interval_s(),
     }
@@ -637,4 +645,4 @@ def synthesize_meter_log(
         times.append(t - clock_offset_s)  # stamped by the meter's own (wrong) clock
         watts.append(wall)
         t += interval_s
-    return MeterLog(times, watts, source="simulated meter")
+    return MeterLog(times, watts, source="simulated meter", simulated=True)

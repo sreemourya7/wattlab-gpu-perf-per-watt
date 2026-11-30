@@ -17,6 +17,7 @@ dev = ["pytest"]
 # What the bundled workloads need. Install PyTorch's CUDA build first, following
 # pytorch.org, so that pip does not pick a CPU-only one.
 workloads = ["numpy", "torch", "transformers"]
+report = ["matplotlib"]   # charts in `wattlab report`
 
 [project.scripts]
 wattlab = "wattlab.cli:main"

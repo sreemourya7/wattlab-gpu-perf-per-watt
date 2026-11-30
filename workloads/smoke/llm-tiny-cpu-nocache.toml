@@ -1,0 +1,16 @@
+# CPU-only, no download: the tiny random-weight GPT-2 with the KV cache off (use with --sim).
+# Paired with llm-tiny-cpu so the report's head-to-head section has something to compare.
+name = "llm-tiny-cpu-nocache"
+description = "Tiny random-weight GPT-2 on the CPU, KV cache off"
+domain = "Smoke test"
+command = ["{python}", "../llm_generate.py", "--random-weights", "--tiny", "--device", "cpu", "--seconds", "2", "--new-tokens", "16", "--no-kv-cache"]
+metric_name = "tokens_per_s"
+metric_regex = 'tokens_per_s:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 300
+
+[run]
+repeats = 3
+warmup = 1
+idle_seconds = 1
+cooldown_seconds = 0

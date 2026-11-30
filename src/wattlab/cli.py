@@ -5,6 +5,8 @@
     wattlab run --config workloads/matmul-cublas.toml      benchmark one workload
     wattlab run --name demo -- python my_benchmark.py      benchmark any command
     wattlab suite workloads/                               benchmark every config in a folder
+    wattlab compare results/suite-X --meter-csv meter.csv  check against a wall power meter
+    wattlab report results/suite-X                         write report.md with tables and charts
 
 Add --sim to any command to use a simulated sensor (no GPU needed).
 """
@@ -20,6 +22,7 @@ from pathlib import Path
 
 from wattlab.config import ConfigError, RunSettings, find_configs, load_config
 from wattlab.meter import MeterError, compare, load_meter_csv, synthesize_meter_log
+from wattlab.report import build_report
 from wattlab.runner import BenchmarkResult, run_benchmark
 from wattlab.sampler import PowerSampler, estimate_refresh_period
 from wattlab.sensors import (
@@ -31,7 +34,7 @@ from wattlab.sensors import (
     SimulatedSensor,
 )
 from wattlab.suite import run_suite
-from wattlab.workload import Workload, WorkloadError
+from wattlab.workload import Workload, WorkloadError, efficiency_unit
 
 DEFAULT_METRIC_REGEX = Workload.__dataclass_fields__["metric_regex"].default
 
@@ -193,10 +196,6 @@ def print_summary(result: BenchmarkResult, workload: Workload) -> None:
         print(f"  note: {warning}")
 
 
-def efficiency_unit(metric_name: str, metric_kind: str) -> str:
-    return f"{metric_name} per watt" if metric_kind == "rate" else f"{metric_name} per joule"
-
-
 def cmd_suite(args: argparse.Namespace) -> int:
     configs = find_configs(args.targets)
     if not configs:
@@ -313,6 +312,15 @@ def cmd_fake_meter(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    path = build_report(args.results, out_dir=args.out, title=args.title, charts=not args.no_charts)
+    charts = sorted(p.name for p in (path.parent / "charts").glob("*.png")) if not args.no_charts else []
+    print(f"Wrote {path}")
+    if charts:
+        print(f"Charts: {', '.join(charts)}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="wattlab", description="GPU performance-per-watt measurement.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -385,6 +393,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--manual-idle", type=float, help="hand-read wall watts at idle (for a meter that cannot log)")
     p.add_argument("--manual-busy", type=float, help="hand-read wall watts during the workload")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("report", help="write a readable report (tables, charts, findings) for saved results")
+    p.add_argument("results", help="a folder made by `wattlab run` or `wattlab suite`")
+    p.add_argument("--out", help="where to write report.md and charts/ (default: inside the results folder)")
+    p.add_argument("--title", help="heading for the report")
+    p.add_argument("--no-charts", action="store_true", help="tables and findings only")
+    p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("fake-meter", help="invent a wall-meter log for saved results (to try `compare` without a meter)")
     p.add_argument("results", help="a folder made by `wattlab run` or `wattlab suite`")
