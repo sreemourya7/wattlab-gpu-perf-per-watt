@@ -82,6 +82,13 @@ class NvmlSensor:
         milliwatts = self._nvml.nvmlDeviceGetPowerUsage(self._handle)
         return milliwatts / 1000.0
 
+    def read_temp_c(self) -> float | None:
+        """GPU temperature in Celsius, or None if this GPU does not report it."""
+        try:
+            return float(self._nvml.nvmlDeviceGetTemperature(self._handle, self._nvml.NVML_TEMPERATURE_GPU))
+        except self._nvml.NVMLError:
+            return None
+
     def close(self) -> None:
         try:
             self._nvml.nvmlShutdown()
@@ -118,6 +125,38 @@ class SimulatedSensor:
             # Snap time down to the last refresh, so the value holds between refreshes.
             t = (t // self._update_period) * self._update_period
         return float(self._power_fn(t))
+
+    def close(self) -> None:
+        pass
+
+
+class PhaseSimulatedSensor:
+    """A fake GPU whose power follows what the workload is doing.
+
+    The benchmark runner announces events ("process_start", "begin", "end",
+    "process_end"); pass this sensor's on_phase method as the runner's hook
+    and the simulated power steps between three levels, like a real card:
+
+        idle     nothing running
+        loading  the program is alive but not yet in its measured section
+        busy     inside the measured section
+    """
+
+    def __init__(self, idle_watts: float = 15.0, loading_watts: float = 40.0, busy_watts: float = 120.0) -> None:
+        self.name = "simulated GPU"
+        self.levels = {"idle": idle_watts, "loading": loading_watts, "busy": busy_watts}
+        self._phase = "idle"
+
+    def on_phase(self, event: str) -> None:
+        self._phase = {
+            "process_start": "loading",
+            "begin": "busy",
+            "end": "loading",
+            "process_end": "idle",
+        }.get(event, self._phase)
+
+    def read_watts(self) -> float:
+        return self.levels[self._phase]
 
     def close(self) -> None:
         pass
