@@ -48,11 +48,16 @@ class RunRecord:
     net_mean_watts: float      # mean power minus the idle baseline
     net_energy_joules: float   # energy the workload added on top of idling
     metric_value: float
-    efficiency: float          # units per joule, using all the power drawn
+    efficiency: float | None   # units per joule, using all the power drawn (None without a sensor)
     efficiency_net: float | None  # units per joule, using only power above idle
     temp_start_c: float | None = None
     temp_end_c: float | None = None
     trace_file: str | None = None
+    # Where the measured section sits in time. Part 4 uses these to find the
+    # same stretch of time in an external meter's log.
+    started_at_unix: float = 0.0   # wall-clock time of the trace's t = 0
+    window_start_s: float = 0.0    # seconds after that
+    window_end_s: float = 0.0
 
 
 @dataclass
@@ -65,6 +70,9 @@ class BenchmarkResult:
     idle_seconds: float
     idle_watts: float
     cooldown_seconds: float
+    idle_started_at_unix: float = 0.0
+    idle_trace_file: str | None = None
+    timing_only: bool = False   # True when there was no power sensor (see NullSensor)
     system: dict = field(default_factory=dict)   # GPU, driver, where the power numbers came from
     meta: dict = field(default_factory=dict)     # description, domain, config file
     runs: list[RunRecord] = field(default_factory=list)
@@ -87,13 +95,11 @@ def efficiency(metric_kind: str, metric_value: float, mean_watts: float, energy_
     raise ValueError(metric_kind)
 
 
-def measure_idle(sensor: PowerSensor, seconds: float, hz: float) -> float:
-    """Average power while nothing is running. This is the baseline we subtract."""
-    if seconds <= 0:
-        return 0.0
+def measure_idle(sensor: PowerSensor, seconds: float, hz: float) -> PowerTrace:
+    """Record power while nothing is running. Its average is the baseline we subtract."""
     with PowerSampler(sensor, hz=hz) as sampler:
-        time.sleep(seconds)
-    return sampler.trace.mean_watts()
+        time.sleep(max(seconds, 0.0))
+    return sampler.trace
 
 
 def run_once(
@@ -209,9 +215,20 @@ def run_benchmark(
     if out_path:
         out_path.mkdir(parents=True, exist_ok=True)
 
+    timing_only = bool(getattr(sensor, "timing_only", False))
+    result.timing_only = timing_only
+
     log(f"Measuring idle power for {idle_seconds:g} s ...")
-    result.idle_watts = measure_idle(sensor, idle_seconds, hz)
-    log(f"  idle baseline {result.idle_watts:.2f} W")
+    idle_trace = measure_idle(sensor, idle_seconds, hz)
+    result.idle_watts = idle_trace.mean_watts() if idle_seconds > 0 else 0.0
+    result.idle_started_at_unix = idle_trace.started_at_unix
+    if out_path:
+        idle_trace.to_csv(out_path / "idle.trace.csv")
+        result.idle_trace_file = "idle.trace.csv"
+    if timing_only:
+        log("  no power sensor: recording timing only")
+    else:
+        log(f"  idle baseline {result.idle_watts:.2f} W")
 
     read_temp = getattr(sensor, "read_temp_c", lambda: None)
     total = warmup + repeats
@@ -239,7 +256,7 @@ def run_benchmark(
         net_mean = mean_w - result.idle_watts
         net_energy = energy - result.idle_watts * window_s
         gross = efficiency(workload.metric_kind, metric, mean_w, energy)
-        if gross is None:
+        if gross is None and not timing_only:
             raise WorkloadError(f"{workload.name}: measured power was zero, so efficiency is undefined")
 
         record = RunRecord(
@@ -258,23 +275,29 @@ def run_benchmark(
             efficiency_net=efficiency(workload.metric_kind, metric, net_mean, net_energy),
             temp_start_c=temp_start,
             temp_end_c=temp_end,
+            started_at_unix=trace.started_at_unix,
+            window_start_s=window.samples[0].t if window.samples else w_start,
+            window_end_s=window.samples[-1].t if window.samples else w_end,
         )
         if out_path:
             name = f"{'warmup' if is_warmup else 'run'}-{i + 1:02d}.trace.csv"
             trace.to_csv(out_path / name)
             record.trace_file = name
         result.runs.append(record)
-        log(
-            f"  {label:<13} {window_s:6.2f} s  {mean_w:7.2f} W  {energy:8.1f} J  "
-            f"{workload.metric_name}={metric:.4g}  {gross:.4g} per J"
-        )
+        if timing_only:
+            log(f"  {label:<13} {window_s:6.2f} s  {workload.metric_name}={metric:.4g}")
+        else:
+            log(
+                f"  {label:<13} {window_s:6.2f} s  {mean_w:7.2f} W  {energy:8.1f} J  "
+                f"{workload.metric_name}={metric:.4g}  {gross:.4g} per J"
+            )
 
     measured = result.measured_runs()
     result.summary = {
         workload.metric_name: summarize([r.metric_value for r in measured]),
         "mean_watts": summarize([r.mean_watts for r in measured]),
         "energy_joules": summarize([r.energy_joules for r in measured]),
-        "efficiency": summarize([r.efficiency for r in measured]),
+        "efficiency": summarize([r.efficiency for r in measured if r.efficiency is not None]),
         "efficiency_net": summarize([r.efficiency_net for r in measured if r.efficiency_net is not None]),
     }
     result.warnings = _collect_warnings(result, measured)
@@ -298,6 +321,16 @@ def _check_program_exists(workload: Workload) -> None:
 def _collect_warnings(result: BenchmarkResult, measured: list[RunRecord]) -> list[str]:
     """Things that make a result less trustworthy. Better said out loud than hidden."""
     warnings: list[str] = []
+    if result.timing_only:
+        warnings.append(
+            "no power sensor was used, so this result has timing and scores only; "
+            "run `wattlab compare` with a wall-meter log to add power and efficiency"
+        )
+        if not all(r.used_markers for r in measured):
+            warnings.append(
+                "the workload printed no begin/end markers, so start-up and shutdown are inside the measurement"
+            )
+        return warnings
     if any(r.samples < MIN_SAMPLES_IN_WINDOW for r in measured):
         warnings.append(
             f"some runs had fewer than {MIN_SAMPLES_IN_WINDOW} power samples in the measured window; "

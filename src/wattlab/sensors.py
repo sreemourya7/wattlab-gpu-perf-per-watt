@@ -186,6 +186,29 @@ class PhaseSimulatedSensor:
         pass
 
 
+class NullSensor:
+    """A stand-in for a GPU that has no readable power sensor.
+
+    It records no power at all. The benchmark still runs and still saves the
+    exact times of every measured section, and `wattlab compare` later fills in
+    power from a wall meter's log for those same times.
+    """
+
+    timing_only = True
+
+    def __init__(self) -> None:
+        self.name = "no power sensor (timing only)"
+
+    def describe(self) -> dict:
+        return {"gpu": "not read", "power_source": "none (timing only)", "timing_only": True}
+
+    def read_watts(self) -> float:
+        return 0.0
+
+    def close(self) -> None:
+        pass
+
+
 def default_profile(t: float) -> float:
     """A simple made-up workload: idle, then a burst of work, then idle again."""
     idle_watts, busy_watts = 15.0, 120.0

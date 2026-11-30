@@ -137,7 +137,11 @@ def test_full_benchmark_numbers_and_saved_files(tmp_path):
     saved = json.loads((tmp_path / "result.json").read_text())
     assert saved["workload"]["name"] == "fake"
     assert len(saved["runs"]) == 4
-    assert len(list(tmp_path.glob("*.trace.csv"))) == 4
+    assert len(list(tmp_path.glob("*.trace.csv"))) == 5   # 4 runs + the idle period
+    assert saved["idle_trace_file"] == "idle.trace.csv"
+    first = saved["runs"][1]
+    assert first["started_at_unix"] > 1_600_000_000       # a real wall-clock time
+    assert first["window_end_s"] - first["window_start_s"] == pytest.approx(first["window_s"])
     reloaded = PowerTrace.from_csv(tmp_path / saved["runs"][1]["trace_file"])
     assert len(reloaded.samples) > 20
 

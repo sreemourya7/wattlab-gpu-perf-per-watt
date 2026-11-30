@@ -76,8 +76,9 @@ def run_suite(
                 metric_kind=workload.metric_kind,
                 metric_mean=result.summary[workload.metric_name]["mean"],
                 mean_watts=result.summary["mean_watts"]["mean"],
-                efficiency_mean=result.summary["efficiency"]["mean"],
-                efficiency_cv_percent=result.summary["efficiency"]["cv_percent"],
+                efficiency_mean=result.summary["efficiency"].get("mean"),   # None without a power sensor
+                efficiency_cv_percent=result.summary["efficiency"].get("cv_percent"),
+                timing_only=result.timing_only,
                 warnings=result.warnings,
             )
         except (ConfigError, WorkloadError) as exc:
