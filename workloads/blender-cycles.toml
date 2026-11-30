@@ -1,0 +1,22 @@
+# A Cycles render in Blender. Needs Blender installed.
+# If "blender" is not on your PATH, replace the first item of the command with
+# the full path, for example:
+#   "C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe"
+# The metric is total work (megasamples), so efficiency is megasamples per joule.
+name = "blender-cycles"
+description = "Cycles GPU render, 1280x720, 256 samples, procedural scene"
+domain = "Professional visualization"
+command = [
+    "blender", "--background", "--factory-startup", "--python-exit-code", "1",
+    "--python", "blender_render.py", "--", "--samples", "256", "--backend", "CUDA",
+]
+metric_name = "megasamples"
+metric_regex = 'megasamples:\s*([0-9.eE+-]+)'
+metric_kind = "count"
+timeout_s = 1800
+
+[run]
+repeats = 3
+warmup = 1
+idle_seconds = 10
+cooldown_seconds = 15
