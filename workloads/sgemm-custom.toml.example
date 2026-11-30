@@ -1,0 +1,25 @@
+# Template for your own hand-written SGEMM kernel.
+# 1. Copy this file to sgemm-custom.toml (the suite only picks up files ending in .toml).
+# 2. Point the command at your binary and its arguments.
+# 3. Make the binary print these three things, flushing after each marker:
+#
+#        printf("WATTLAB_BEGIN\n"); fflush(stdout);
+#        ... the timed multiply loop, at least 30 seconds ...
+#        printf("WATTLAB_END\n");   fflush(stdout);
+#        printf("GFLOPS: %.3f\n", gflops);
+#
+# Use the same matrix size as matmul-cublas (4096) so the two are comparable.
+name = "sgemm-custom"
+description = "Hand-written FP32 SGEMM kernel, 4096x4096"
+domain = "AI kernel"
+command = ["C:\\path\\to\\your\\sgemm.exe", "4096", "30"]
+metric_name = "gflops"
+metric_regex = 'GFLOPS:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 300
+
+[run]
+repeats = 5
+warmup = 1
+idle_seconds = 10
+cooldown_seconds = 10

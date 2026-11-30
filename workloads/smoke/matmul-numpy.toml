@@ -1,0 +1,15 @@
+# CPU-only version for trying the pipeline without a GPU (use with --sim).
+name = "matmul-numpy"
+description = "FP32 768x768 matrix multiply on the CPU with NumPy"
+domain = "Smoke test"
+command = ["{python}", "../matmul.py", "--backend", "numpy", "--n", "768", "--seconds", "2"]
+metric_name = "gflops"
+metric_regex = 'GFLOPS:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 120
+
+[run]
+repeats = 3
+warmup = 1
+idle_seconds = 1
+cooldown_seconds = 0

@@ -1,0 +1,16 @@
+# FP32 matrix multiply on the GPU through PyTorch, which calls NVIDIA's cuBLAS library.
+# This is the reference to compare a hand-written kernel against.
+name = "matmul-cublas"
+description = "FP32 4096x4096 matrix multiply through PyTorch (cuBLAS underneath)"
+domain = "AI kernel"
+command = ["{python}", "matmul.py", "--backend", "torch", "--device", "cuda", "--n", "4096", "--seconds", "30"]
+metric_name = "gflops"
+metric_regex = 'GFLOPS:\s*([0-9.eE+-]+)'
+metric_kind = "rate"
+timeout_s = 300
+
+[run]
+repeats = 5
+warmup = 1
+idle_seconds = 10
+cooldown_seconds = 10
