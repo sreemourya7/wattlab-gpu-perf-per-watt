@@ -1,0 +1,69 @@
+{
+  "started_at_utc": "2026-11-30T20:32:09+00:00",
+  "platform": "Windows-11-10.0.26200-SP0 / Python 3.14.4",
+  "system": {
+    "gpu": "NVIDIA GeForce GTX 1650",
+    "power_source": "NVML on-board sensor",
+    "driver_version": "592.82",
+    "memory_total_mb": 4096
+  },
+  "workloads": [
+    {
+      "config": "workloads\\blender-cycles.toml",
+      "name": "blender-cycles",
+      "folder": "blender-cycles",
+      "domain": "Professional visualization",
+      "description": "Cycles GPU render, 1280x720, 256 samples, procedural scene",
+      "status": "failed",
+      "reason": "could not start 'blender': the program was not found. Check that it is installed, or put its full path in the command."
+    },
+    {
+      "config": "workloads\\llm-gpt2-nocache.toml",
+      "name": "llm-gpt2-nocache",
+      "folder": "llm-gpt2-nocache",
+      "domain": "AI inference",
+      "description": "GPT-2 small greedy generation, 64 new tokens per completion, KV cache off",
+      "status": "ok",
+      "metric_name": "tokens_per_s",
+      "metric_kind": "rate",
+      "metric_mean": 73.0076,
+      "mean_watts": 44.515565539120274,
+      "efficiency_mean": 1.6369176329221489,
+      "efficiency_cv_percent": 4.609431857689993,
+      "timing_only": false,
+      "warnings": []
+    },
+    {
+      "config": "workloads\\llm-gpt2.toml",
+      "name": "llm-gpt2",
+      "folder": "llm-gpt2",
+      "domain": "AI inference",
+      "description": "GPT-2 small greedy generation, 64 new tokens per completion, KV cache on",
+      "status": "ok",
+      "metric_name": "tokens_per_s",
+      "metric_kind": "rate",
+      "metric_mean": 76.15299999999999,
+      "mean_watts": 20.467083151864916,
+      "efficiency_mean": 3.720693314571011,
+      "efficiency_cv_percent": 0.6937811427705544,
+      "timing_only": false,
+      "warnings": []
+    },
+    {
+      "config": "workloads\\matmul-cublas.toml",
+      "name": "matmul-cublas",
+      "folder": "matmul-cublas",
+      "domain": "AI kernel",
+      "description": "FP32 4096x4096 matrix multiply through PyTorch (cuBLAS underneath)",
+      "status": "ok",
+      "metric_name": "gflops",
+      "metric_kind": "rate",
+      "metric_mean": 1568.6946,
+      "mean_watts": 49.396322969260325,
+      "efficiency_mean": 31.757129855413886,
+      "efficiency_cv_percent": 0.5033100075439761,
+      "timing_only": false,
+      "warnings": []
+    }
+  ]
+}

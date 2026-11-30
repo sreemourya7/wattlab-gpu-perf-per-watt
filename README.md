@@ -36,6 +36,50 @@ flowchart LR
 | Compare | A wall meter's log is lined up with the PC's clock automatically, and the rise from idle to busy is compared on both. |
 | Report | One Markdown page with the test system, findings, tables, four charts and every caveat the tool raised. |
 
+## Results
+
+Measured on a laptop **NVIDIA GeForce GTX 1650** (4 GB, driver 592.82, Windows 11,
+PyTorch 2.14.1 with CUDA 12.6). Power comes from the GPU's on-board sensor. Each workload had
+an idle baseline, one discarded warm-up and five measured 30-second runs.
+
+| Workload | Score | GPU power | Energy per run | Efficiency | Spread (CV) |
+|---|---:|---:|---:|---:|---:|
+| GPT-2 small, KV cache on | 76.2 tokens/s | 20.5 W | 623 J | **3.72 tokens/s per watt** | 0.7% |
+| GPT-2 small, KV cache off | 73.0 tokens/s | 44.5 W | 1,358 J | **1.64 tokens/s per watt** | 4.6% |
+| FP32 matrix multiply, 4096×4096 (cuBLAS) | 1,569 GFLOPS | 49.4 W | 1,484 J | **31.8 GFLOPS per watt** | 0.5% |
+
+**What the numbers show**
+
+- **Speed alone hides the cost of losing the KV cache.** With the cache off, generation is only
+  4% slower (73.0 against 76.2 tokens/s), but the GPU draws 2.2 times the power (44.5 W against
+  20.5 W). Energy per token rises from 0.27 J to 0.61 J, so the cache is worth **2.27× in tokens
+  per joule** at this context length (a short prompt plus 64 generated tokens). A throughput
+  benchmark would have reported a 4% difference.
+- **The power trace shows the difference directly.** With the cache off, GPU power swings
+  between about 35 W and 50 W once per completion, consistent with the GPU redoing a growing
+  context for every new token. With the cache on it stays flat near 20 W.
+- **The matrix-multiply kernel is highly repeatable**, at 0.5% spread across runs. Throughput
+  fell 1.7% from the first measured run to the fifth (1,583 to 1,556 GFLOPS) while power stayed
+  flat at 49.4 W and the GPU's end-of-run temperature rose from 74 °C to 79 °C.
+
+![Efficiency of the two GPT-2 configurations](results/published/laptop-gtx1650/charts/head-to-head.png)
+
+![GPU power over time for one typical run of each workload](results/published/laptop-gtx1650/charts/power-traces.png)
+
+**Read with these in mind**
+
+- The idle baseline was not the same before each workload (3.4 W, 7.5 W and 6.2 W), so the
+  "above idle" figures in the full report are less certain than the overall figures above.
+- The first measured run with the cache off was an outlier (60.6 tokens/s), which is where that
+  workload's 4.6% spread comes from.
+- The Blender workload was not run (Blender was not installed), and these results have not yet
+  been checked against a wall meter.
+
+The full generated report, its charts and the raw power traces are in
+[`results/published/laptop-gtx1650/`](results/published/laptop-gtx1650/report.md). Anything
+produced with `--sim` or `fake-meter` carries a "Simulated data" banner and is kept out of
+`results/published/`.
+
 ## Quick start (no GPU needed)
 
 Requires Python 3.11 or newer.
@@ -182,12 +226,6 @@ repeating benchmark whose clock alignment is ambiguous.
   to hold them steady.
 - The Blender workload and the GPU paths of the PyTorch workloads depend on software versions
   on the test machine; `wattlab doctor` reports what is usable.
-
-## Results
-
-Measured results are published in [`results/published/`](results/published/) as a generated
-`report.md` with its charts and raw data. Anything produced with `--sim` or `fake-meter`
-carries a "Simulated data" banner and is kept out of that folder.
 
 ## Project layout
 
